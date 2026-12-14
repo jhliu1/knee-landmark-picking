@@ -1,0 +1,446 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Knee landmark picking</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f6f8,#15171b);--surface:light-dark(#ffffff,#1d2026);--ink:light-dark(#1a1d23,#e6e8eb);--ink2:light-dark(#5b626e,#9aa1ac);--line:light-dark(#d7dbe1,#2e333b);--panel:light-dark(#e9eef6,#252b35);--accent:light-dark(#1f5fbf,#5b9cf0);--ok:light-dark(#1f7a4d,#4cc38a);--view:#0d0e10;--vtext:#b4bac3;--vline:#3a3f47;--bone:#a9adb3;--boneline:#d8dbe0;--pat:#6b6f76;--blue:#3b8cf5;--tendon:#e8a33d;--mark:#ffd23f}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 'IBM Plex Sans',system-ui,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;overflow-x:clip}
+button,input{font:inherit;color:inherit}
+button{min-height:42px;border:1px solid var(--line);background:var(--surface);border-radius:6px;padding:0 14px;cursor:pointer;font-weight:500}
+button:hover{background:var(--panel)}button:disabled{opacity:.45;cursor:default}
+button.go{background:var(--accent);color:#fff;border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+h1{font-size:clamp(24px,3vw,32px);line-height:1.15;margin:0;font-weight:600;letter-spacing:-.01em}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+#app{display:grid;grid-template-rows:auto minmax(0,1fr);height:100%}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:10px 18px;padding:10px max(16px,2vw);border-bottom:1px solid var(--line);background:var(--surface)}
+header h1{font-size:17px;flex:1 1 auto}
+#who{color:var(--ink2);font-size:14px}
+#prog{display:flex;flex-wrap:wrap;gap:6px}
+#prog button{min-height:34px;padding:0 9px;font-size:13px;display:flex;gap:6px;align-items:center}
+#prog button i{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--ink2)}
+#prog button i.on{background:var(--ok);border-color:var(--ok)}
+#prog button.cur{border-color:var(--accent);background:var(--panel);font-weight:600}
+</style>
+<div id="app">
+<header>
+  <h1>Knee landmark picking</h1>
+  <span id="who"></span>
+  <div id="prog" aria-label="Progress"></div>
+  <button id="res">Results</button>
+</header>
+
+<style>
+main{display:grid;grid-template-columns:minmax(0,1fr) minmax(250px,320px);min-height:0}
+#stage{display:grid;grid-template-columns:minmax(0,1fr) minmax(170px,30%);gap:1px;background:var(--vline);min-height:0}
+#ax{position:relative;background:var(--view);min-height:320px;touch-action:none}
+#refs{display:grid;grid-template-rows:1fr 1fr;gap:1px;min-height:0}
+.ref{position:relative;background:var(--view);min-height:150px;touch-action:none}
+.ref canvas{position:absolute;inset:0;width:100%;height:100%;cursor:row-resize}
+.ref .lab{position:absolute;left:8px;top:6px;font-size:12px;color:var(--vtext);pointer-events:none}
+.ref .o{position:absolute;font-size:12px;font-weight:600;color:var(--vtext);pointer-events:none}
+#cv{position:absolute;inset:0;width:100%;height:100%;cursor:crosshair}
+.ori{position:absolute;font-size:13px;font-weight:600;color:var(--vtext);pointer-events:none}
+#oA{top:8px;left:50%}#oP{bottom:52px;left:50%}#oR{left:10px;top:50%}#oL{right:10px;top:50%}
+#zoom{position:absolute;right:10px;top:10px;display:flex;gap:6px}
+#zoom button{min-width:42px;padding:0;background:rgba(29,32,38,.9);color:var(--vtext);border-color:var(--vline)}
+#zoom button:hover{background:#2a2f37}
+#bar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;gap:12px;padding:6px 12px;background:#15171b;border-top:1px solid var(--vline);color:var(--vtext)}
+#bar .key{color:var(--vtext)}
+#sl{flex:1;accent-color:#c9ced6;height:32px}
+#slt{font-size:13px;color:var(--vtext);white-space:nowrap;font-variant-numeric:tabular-nums}
+#scale{position:absolute;left:12px;bottom:56px;font-size:12px;color:var(--vtext);pointer-events:none}
+#scale b{display:block;height:3px;background:var(--vtext);margin-bottom:3px}
+aside{border-left:1px solid var(--line);padding:12px 16px;overflow:auto;display:flex;flex-direction:column;gap:9px}
+aside h2{font-size:18px;line-height:1.2;margin:0;font-weight:600}
+#task{font-size:15px;color:var(--ink)}
+#task p{margin:0 0 8px}
+#task b{display:block;margin-bottom:4px;font-size:16px}
+.addr{display:inline-block;margin:4px 0 0;padding:8px 14px;border-radius:6px;background:var(--panel);border:1px solid var(--accent);color:var(--accent);font-size:19px;font-weight:600;user-select:all}
+.def{border-left:3px solid var(--accent);padding:2px 0 2px 10px;font-size:15px;line-height:1.45}
+#legend{position:absolute;left:10px;top:10px;display:grid;gap:3px;padding:7px 9px;font-size:12.5px;line-height:1.3;color:#d5d9df;background:rgba(13,14,16,.82);border:1px solid var(--vline);border-radius:5px;pointer-events:none}
+#legend span{display:flex;align-items:center;gap:6px}
+#state{font-size:14px;color:var(--ink2)}
+#state.ok{color:var(--ink)}
+#state.ok::before{content:"";display:inline-block;width:9px;height:9px;border-radius:50%;background:var(--ok);margin-right:7px}
+.row{display:flex;gap:8px;flex-wrap:wrap}
+.row button{flex:1 1 auto}
+.key{font-size:13px;color:var(--ink2);line-height:1.6}
+#help{display:grid;grid-template-columns:auto 1fr;column-gap:0;margin:0;padding:4px 14px;font-size:14px;line-height:1.35;background:var(--panel);border-radius:6px}
+#help dt{font-weight:600;white-space:nowrap;padding-right:14px!important}#help dd{margin:0}
+#help dt,#help dd{padding:5px 0}#help dt:not(:first-of-type),#help dd:not(:first-of-type){border-top:1px solid color-mix(in srgb,var(--ink) 12%,transparent)}
+#steps{display:grid;gap:6px}
+.lm{display:flex;border:1px solid var(--line);border-radius:6px;overflow:hidden;background:var(--surface)}
+.lm.on{border:2px solid var(--accent);background:var(--panel)}
+.lm .sel{flex:1;border:0;border-radius:0;background:transparent;text-align:left;display:flex;gap:9px;align-items:center;min-height:48px;padding:5px 10px}
+.lm .sel i{display:inline-block;width:10px;height:10px;border-radius:50%;border:1.5px solid var(--ink2);flex:none}
+.lm .sel i.on{background:var(--ok);border-color:var(--ok)}
+.lm .sel span{display:grid;line-height:1.25}.lm .sel small{font-size:13px;color:var(--ink2)}
+.lm .x{border:0;border-left:1px solid var(--line);border-radius:0;padding:0 14px;background:transparent;font-size:13px;font-weight:500;color:var(--ink2)}
+.lm .x:hover{color:var(--ink)}
+.sw{display:inline-block;width:12px;height:12px;border-radius:2px;vertical-align:-1px;margin-right:4px;border:1px solid #5a5f67}
+@media(max-width:980px){main{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(420px,70vh) auto}aside{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:600px){#stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(300px,1fr) 170px}#refs{grid-template-rows:none;grid-template-columns:1fr 1fr}main{grid-template-rows:minmax(520px,80vh) auto}}
+</style>
+<main>
+  <div id="stage">
+   <div id="ax">
+    <canvas id="cv" aria-label="Axial slice viewer"></canvas>
+    <div id="legend" aria-label="Color key"><span><span class="sw" style="background:var(--bone)"></span>Bone</span><span><span class="sw" style="background:var(--blue)"></span>Femoral cartilage</span><span><span class="sw" style="background:var(--pat)"></span>Patella</span><span><span class="sw" style="background:var(--tendon)"></span>Patellar tendon</span></div>
+    <span class="ori" id="oA">A</span><span class="ori" id="oP">P</span><span class="ori" id="oR">R</span><span class="ori" id="oL">L</span>
+    <div id="zoom"><button id="zi" aria-label="Zoom in">+</button><button id="zo" aria-label="Zoom out">−</button><button id="zf" aria-label="Fit view">Fit</button></div>
+    <div id="scale"><b style="width:0"></b>10 mm</div>
+    <div id="bar"><label for="sl" class="key">Axial slice</label><input id="sl" type="range" min="1" max="1" value="1" step="1"><span id="slt"></span></div>
+   </div>
+   <div id="refs">
+    <div class="ref"><canvas id="cs" aria-label="Sagittal reference view"></canvas><span class="lab">Sagittal · yellow line = current slice</span><span class="o" style="left:8px;top:50%">A</span><span class="o" style="right:8px;top:50%">P</span><span class="o" style="right:8px;top:6px">S</span></div>
+    <div class="ref"><canvas id="cc" aria-label="Coronal reference view"></canvas><span class="lab">Coronal · click to jump to a level</span><span class="o" style="left:8px;top:50%">R</span><span class="o" style="right:8px;top:50%">L</span><span class="o" style="right:8px;top:6px">S</span></div>
+   </div>
+  </div>
+  <aside>
+    <h2 id="kn"></h2>
+    <div id="steps" role="tablist" aria-label="Point to place"></div>
+    <div id="task"></div>
+    <div id="state"></div>
+    <div class="row"><button id="prev">Previous knee</button><button id="next" class="go">Next knee</button></div>
+    <dl id="help"><dt>Wheel or ↑ ↓</dt><dd>change slice</dd><dt>Click</dt><dd>place a point; click again to move it</dd><dt>Clear</dt><dd>remove a point</dd><dt>+ − Fit</dt><dd>zoom; drag to pan</dd></dl>
+  </aside>
+</main>
+</div>
+
+<style>
+.ov{position:fixed;inset:0;background:var(--bg);overflow:auto;display:none;z-index:10}
+.ov.show{display:block}
+.card{max-width:720px;margin:0 auto;padding:clamp(20px,3.5vw,40px) max(16px,4vw)}
+.card p,.card li{font-size:16.5px;max-width:66ch}
+.card h1{margin-bottom:18px}
+.card h3{font-size:16px;margin:16px 0 4px}
+label.f{display:block;font-size:15px;margin:16px 0 6px}
+input[type=text]{width:100%;max-width:420px;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg)}
+textarea{width:100%;min-height:260px;font:13px/1.45 ui-monospace,Menlo,Consolas,monospace;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+#load{color:var(--ink2);font-size:14px;flex-basis:100%}
+.startbar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:18px;padding:12px 0 14px;background:var(--bg);border-top:1px solid var(--line)}
+.startbar input{flex:1 1 200px;max-width:320px}.startbar label{font-weight:500}
+.note{font-size:14px;color:var(--ink2)}
+</style>
+<div class="ov show" id="start">
+  <div class="card">
+    <h1>Knee landmark picking</h1>
+    <p>Eight cadaveric knees from the publicly available Open Knee(s) dataset. For each knee, scroll through one axial series, from above the trochlea to below the tibial tuberosity, and mark the trochlear groove (TG) and the tibial tuberosity (TT). About 15–20 minutes; your progress is kept in this browser if you need to stop.</p>
+    <p>Axial slices are shown as viewed from below: anterior at the top, the patient's right on the left. Sagittal and coronal views help you find the level; points are placed on the axial view.</p>
+    <h3>Trochlear groove (TG)</h3>
+    <p class="def">Scroll from proximal to distal and find the most proximal slice on which cartilage covers the trochlea completely, from the medial to the lateral facet. On that slice, click the deepest point of the cartilage surface.</p>
+    <h3>Tibial tuberosity (TT)</h3>
+    <p class="def">Find the patellar tendon insertion on the tibial tuberosity and click the bone surface at the center of the insertion.</p>
+    <p class="note">Please work independently; no reference points are shown.</p>
+    <div class="startbar">
+      <label for="rater">Your name</label>
+      <input type="text" id="rater" autocomplete="name">
+      <button id="begin" class="go" disabled>Start</button>
+      <span id="load">Loading the models…</span>
+    </div>
+  </div>
+</div>
+
+<div class="ov" id="done">
+  <div class="card">
+    <h1>Results</h1>
+    <p id="dmsg"></p>
+    <p id="sendto">Please copy the text below and email it to:</p>
+    <div class="addr" id="toaddr"></div>
+    <p class="note" style="margin-top:6px">Nothing is sent automatically.</p>
+    <div class="row" style="margin:14px 0"><button id="copy" class="go">Copy results</button><a id="mail" href="#" style="align-self:center">Open in email</a><button id="back">Back to the slices</button></div>
+    <p id="cmsg" class="note"></p>
+    <textarea id="out" readonly aria-label="Results text"></textarea>
+    <p class="note">Coordinates are in millimeters in the MRI space of each model. If you have to stop, close the page; your points stay in this browser.</p>
+  </div>
+</div>
+
+<script>
+{
+const RECIPIENT = "jinghao.liu@health.slu.edu";
+const VERSION = "picker-v2";
+const KEY = "kneeLandmarkPicker.v2";
+const $ = id => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d");
+let D = null, codes = [], tasks = [];
+let S = { rater: "", picks: {}, i: 0, slice: {}, act: {} };
+let view = { scale: 1, cx: 0, cy: 0 }, fit = null, zoomK = 1, pan = [0, 0];
+
+try { const s = JSON.parse(localStorage.getItem(KEY) || "null"); if (s && s.picks) S = Object.assign(S, s); } catch (e) {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch (e) {} };
+
+const T = {
+  TG: { name: "Trochlear groove", snap: "fc",
+        html: '<p class="def">Most proximal slice with cartilage across the whole trochlea. Click the deepest point of the cartilage surface.</p>' },
+  TT: { name: "Tibial tuberosity", snap: "tb",
+        html: '<p class="def">Center of the patellar tendon insertion on the tuberosity. Click the bone surface at the center of the insertion.</p>' }
+};
+
+// ---------- data
+async function load() {
+  const r = await fetch("slices.json");
+  const total = +r.headers.get("Content-Length") || 0, rd = r.body.getReader(); let got = 0, parts = [];
+  for (;;) { const { done, value } = await rd.read(); if (done) break; parts.push(value); got += value.length;
+    $("load").textContent = "Loading the models… " + (got / 1e6).toFixed(1) + (total ? " of " + (total / 1e6).toFixed(1) : "") + " MB"; }
+  D = JSON.parse(new TextDecoder().decode(await new Blob(parts).arrayBuffer()));
+  codes = Object.keys(D).sort((a, b) => +a.slice(1) - +b.slice(1));
+  for (const c of codes) for (const s of D[c].stack)
+    for (const k of Object.keys(s)) if (Array.isArray(s[k])) s[k] = s[k].map(a => Float32Array.from(a, v => v / 10));
+  tasks = codes;
+  $("load").textContent = "Ready.";
+  $("rater").value = S.rater || "";
+  check();
+}
+const check = () => { $("begin").disabled = !(D && $("rater").value.trim()); };
+$("rater").addEventListener("input", check);
+$("begin").addEventListener("click", () => { S.rater = $("rater").value.trim(); save(); $("start").classList.remove("show"); go(S.i || 0); });
+
+// ---------- geometry helpers
+const knee = () => codes[S.i];
+const stackOf = () => D[knee()].stack;
+const viewOf = () => D[knee()].view;
+const act = () => S.act[knee()] || "TG";
+const toScr = (x, y) => { const v = viewOf(); return [view.cx + (-v.R * x) * view.scale, view.cy + (-v.A * y) * view.scale]; };
+const toMri = (sx, sy) => { const v = viewOf(); return [((sx - view.cx) / view.scale) * -v.R, ((sy - view.cy) / view.scale) * -v.A]; };
+function computeFit() {
+  const v = viewOf(); let x0 = 1e9, x1 = -1e9, y0 = 1e9, y1 = -1e9;
+  for (const s of stackOf()) for (const k of ["fb", "tb", "pb", "pt"]) for (const c of (s[k] || []))
+    for (let j = 0; j < c.length; j += 2) { const X = -v.R * c[j], Y = -v.A * c[j + 1]; if (X < x0) x0 = X; if (X > x1) x1 = X; if (Y < y0) y0 = Y; if (Y > y1) y1 = Y; }
+  fit = { x0, x1, y0, y1 };
+}
+function layout() {
+  const r = cv.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(r.width * dpr); cv.height = Math.round(r.height * dpr); ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!fit) return;
+  const W = r.width, H = r.height - 46, pad = 28;
+  const s0 = Math.min((W - 2 * pad) / (fit.x1 - fit.x0), (H - 2 * pad) / (fit.y1 - fit.y0));
+  view.scale = s0 * zoomK;
+  view.cx = W / 2 - ((fit.x0 + fit.x1) / 2) * view.scale + pan[0];
+  view.cy = H / 2 - ((fit.y0 + fit.y1) / 2) * view.scale + pan[1];
+  $("scale").firstElementChild.style.width = (10 * view.scale) + "px";
+}
+
+// ---------- drawing
+const probe = document.createElement("i"); probe.style.display = "none"; document.body.appendChild(probe);
+const col = n => { probe.style.color = "var(" + n + ")"; return getComputedStyle(probe).color; };
+const LAYERS = [["pb", "--pat", "--boneline", 0.8, 1], ["fb", "--bone", "--boneline", 1.2, 1], ["tb", "--bone", "--boneline", 1.2, 1],
+                ["fc", "--blue", "--blue", 1.4, 0.55], ["pt", "--tendon", "--tendon", 1.4, 0.6]];
+function path(c) { ctx.moveTo(...toScr(c[0], c[1])); for (let j = 2; j < c.length; j += 2) ctx.lineTo(...toScr(c[j], c[j + 1])); ctx.closePath(); }
+function layer(list, fill, stroke, lw, alpha) {
+  if (!list || !list.length) return;
+  ctx.beginPath(); for (const c of list) path(c);
+  ctx.globalAlpha = alpha; ctx.fillStyle = fill; ctx.fill("evenodd"); ctx.globalAlpha = 1;
+  ctx.strokeStyle = stroke; ctx.lineWidth = lw; ctx.stroke();
+}
+const shown = p => [p.rx ?? p.x, p.ry ?? p.y];   // points are drawn where the rater clicked
+function marker(X, Y, label, on, red) {
+  ctx.globalAlpha = on ? 1 : 0.35; ctx.strokeStyle = red; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(X, Y, 7, 0, 2 * Math.PI); ctx.moveTo(X - 13, Y); ctx.lineTo(X - 4, Y); ctx.moveTo(X + 4, Y); ctx.lineTo(X + 13, Y);
+  ctx.moveTo(X, Y - 13); ctx.lineTo(X, Y - 4); ctx.moveTo(X, Y + 4); ctx.lineTo(X, Y + 13); ctx.stroke();
+  if (on) { ctx.fillStyle = red; ctx.beginPath(); ctx.arc(X, Y, 2, 0, 2 * Math.PI); ctx.fill(); }
+  ctx.fillStyle = red; ctx.font = "600 13px 'IBM Plex Sans', system-ui, sans-serif"; ctx.fillText(label, X + 10, Y - 10);
+  ctx.globalAlpha = 1;
+}
+function draw() {
+  if (!D) return;
+  const r = cv.getBoundingClientRect(); ctx.clearRect(0, 0, r.width, r.height);
+  const c = knee(), st = stackOf(), k = S.slice[c] ?? 0, s = st[k];
+  for (const [key, f, l, lw, al] of LAYERS) layer(s[key], col(f), col(l), lw, al);
+  const red = col("--mark");
+  for (const L of ["TG", "TT"]) { const p = S.picks[c + L]; if (p) marker(...toScr(...shown(p)), L, p.k === k, red); }
+  const cx = view.cx + cut.X * view.scale, cy = view.cy + cut.Y * view.scale;
+  ctx.save(); ctx.setLineDash([5, 5]); ctx.strokeStyle = col("--vtext"); ctx.globalAlpha = 0.45; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, r.height - 46); ctx.moveTo(0, cy); ctx.lineTo(r.width, cy); ctx.stroke(); ctx.restore();
+  $("sl").value = k + 1; $("slt").textContent = (k + 1) + " / " + st.length;
+  drawRef($("cs"), 0); drawRef($("cc"), 1);
+}
+
+// ---------- sagittal / coronal reference views, rebuilt from the axial series (1-mm slices)
+let cut = { X: 0, Y: 0 };               // cut position in axial screen-space mm (X = -R*x, Y = -A*y)
+function crossings(list, axis, val) {   // axis 0: line x = val -> y values; axis 1: line y = val -> x values
+  const out = [], o = 1 - axis;
+  for (const c of list) { const n = c.length / 2;
+    for (let j = 0; j < n; j++) { const a = 2 * j, b = 2 * ((j + 1) % n), pa = c[a + axis], pb = c[b + axis];
+      if ((pa <= val) !== (pb <= val)) out.push(c[a + o] + (val - pa) / (pb - pa) * (c[b + o] - c[a + o])); } }
+  return out.sort((p, q) => p - q);
+}
+function drawRef(canvas, axis) {
+  const g = canvas.getContext("2d"), r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(r.width * dpr); canvas.height = Math.round(r.height * dpr); g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  if (!D || !fit) return;
+  const c = knee(), st = stackOf(), v = viewOf(), k0 = S.slice[c] ?? 0, n = st.length;
+  const h0 = axis === 0 ? fit.y0 : fit.x0, h1 = axis === 0 ? fit.y1 : fit.x1, f = axis === 0 ? -v.A : -v.R;
+  const pad = 14, top = 24, W = r.width - 2 * pad, H = r.height - top - pad;
+  const sc = Math.min(W / (h1 - h0), H / n), ox = pad + (W - (h1 - h0) * sc) / 2 - h0 * sc, oy = top + (H - n * sc) / 2;
+  const cutM = axis === 0 ? cut.X * -v.R : cut.Y * -v.A;
+  for (const [key, cn, , , al] of LAYERS) { g.fillStyle = col(cn); g.globalAlpha = Math.min(1, al + 0.2);
+    for (let k = 0; k < n; k++) { const xs = crossings(st[k][key] || [], axis, cutM);
+      for (let i = 0; i + 1 < xs.length; i += 2) { let p = f * xs[i], q = f * xs[i + 1]; if (p > q) [p, q] = [q, p];
+        g.fillRect(ox + p * sc, oy + k * sc, Math.max(1, (q - p) * sc), sc + 0.4); } } }
+  g.globalAlpha = 1;
+  const red = col("--mark"), yl = oy + (k0 + 0.5) * sc;
+  g.strokeStyle = red; g.lineWidth = 1.5; g.beginPath(); g.moveTo(pad, yl); g.lineTo(r.width - pad, yl); g.stroke();
+  g.fillStyle = red; g.font = "600 11px 'IBM Plex Sans', system-ui, sans-serif";
+  for (const L of ["TG", "TT"]) { const p = S.picks[c + L]; if (!p) continue;
+    const [qx, qy] = shown(p), hp = axis === 0 ? -v.A * qy : -v.R * qx, X = ox + hp * sc, Y = oy + (p.k + 0.5) * sc;
+    g.beginPath(); g.arc(X, Y, 3.5, 0, 2 * Math.PI); g.fill(); g.fillText(L, X + 6, Y - 4); }
+  canvas._map = { oy, sc, n };
+}
+let raf = 0; const redraw = () => { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); };
+for (const id of ["cs", "cc"]) {
+  const c = $(id);
+  c.addEventListener("click", e => { const m = c._map; if (!m) return; const r = c.getBoundingClientRect();
+    setSlice(Math.floor((e.clientY - r.top - m.oy) / m.sc)); });
+  c.addEventListener("wheel", e => { e.preventDefault(); wheel(e.deltaY); }, { passive: false });
+}
+
+// ---------- panel
+function renderPanel() {
+  const c = knee(), a = act();
+  $("kn").textContent = "Knee " + c.slice(1) + " of " + codes.length;
+  $("steps").innerHTML = ["TG", "TT"].map(L => { const p = S.picks[c + L];
+    return '<div class="lm' + (L === a ? " on" : "") + '"><button class="sel" role="tab" aria-selected="' + (L === a) + '" data-l="' + L + '"><i class="' + (p ? "on" : "") + '"></i><span><b>'
+      + L + " · " + T[L].name + "</b><small>" + (p ? "Placed on slice " + (p.k + 1) : "Not placed") + "</small></span></button>"
+      + (p ? '<button class="x" data-x="' + L + '" aria-label="Clear ' + L + '" title="Remove the ' + L + ' point">Clear</button>' : "") + "</div>"; }).join("");
+  $("task").innerHTML = T[a].html;
+  const both = S.picks[c + "TG"] && S.picks[c + "TT"], st = $("state");
+  st.className = both ? "ok" : "";
+  st.textContent = both ? "Both points placed for this knee." : S.picks[c + "TG"] ? "TG placed. Now scroll down and place TT." : "Scroll down to the trochlea and place TG.";
+
+  $("prev").disabled = S.i === 0;
+  $("next").textContent = S.i === codes.length - 1 ? "Finish" : "Next knee";
+  $("prog").innerHTML = codes.map((cc, j) => '<button data-i="' + j + '" class="' + (j === S.i ? "cur" : "") + '" aria-label="Knee ' + cc.slice(1) + '">'
+    + "Knee " + cc.slice(1) + ' <i class="' + (S.picks[cc + "TG"] ? "on" : "") + '"></i><i class="' + (S.picks[cc + "TT"] ? "on" : "") + '"></i></button>').join("");
+  $("who").textContent = S.rater ? "Rater: " + S.rater : "";
+}
+function go(i) {
+  S.i = Math.max(0, Math.min(codes.length - 1, i)); save();
+  const c = knee(), st = stackOf();
+  $("sl").max = st.length; if (S.slice[c] == null) S.slice[c] = 0;
+  zoomK = 1; pan = [0, 0]; computeFit();
+  const p = S.picks[c + act()], v = viewOf();
+  cut = p ? { X: -v.R * shown(p)[0], Y: -v.A * shown(p)[1] } : { X: (fit.x0 + fit.x1) / 2, Y: (fit.y0 + fit.y1) / 2 };
+  layout(); renderPanel(); draw();
+}
+function setSlice(k) { const c = knee(); S.slice[c] = Math.max(0, Math.min(stackOf().length - 1, k)); save(); draw(); }
+
+// ---------- picking (snap to the nearest point on the femoral cartilage for TG, the tibial bone for TT)
+function snap(mx, my, key) {
+  const list = stackOf()[S.slice[knee()]][key] || [];
+  let best = null, bd = Infinity;
+  for (const cc of list) { const n = cc.length / 2;
+    for (let j = 0; j < n; j++) { const ax = cc[2 * j], ay = cc[2 * j + 1], bx = cc[2 * ((j + 1) % n)], by = cc[2 * ((j + 1) % n) + 1];
+      const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, u = L ? Math.max(0, Math.min(1, ((mx - ax) * dx + (my - ay) * dy) / L)) : 0;
+      const px = ax + u * dx, py = ay + u * dy, d = (px - mx) ** 2 + (py - my) ** 2;
+      if (d < bd) { bd = d; best = [px, py]; } } }
+  return best && Math.sqrt(bd) <= 5 ? best : null;
+}
+const hist = [];                         // undo history: { c, TG, TT, act } before each change
+function remember() { const c = knee(); hist.push({ c, TG: S.picks[c + "TG"] || null, TT: S.picks[c + "TT"] || null, act: S.act[c] || null }); if (hist.length > 100) hist.shift(); }
+function undo() {
+  const c = knee(); let i = hist.length - 1; while (i >= 0 && hist[i].c !== c) i--; if (i < 0) return;
+  const h = hist.splice(i, 1)[0];
+  for (const L of ["TG", "TT"]) { if (h[L]) S.picks[c + L] = h[L]; else delete S.picks[c + L]; }
+  if (h.act) S.act[c] = h.act; else delete S.act[c];
+  const p = S.picks[c + act()]; if (p) { S.slice[c] = p.k; } homeCut(); save(); renderPanel(); draw();
+}
+function clearPt(L) { const c = knee(); if (!S.picks[c + L]) return; remember(); delete S.picks[c + L]; S.act[c] = L; save(); renderPanel(); draw(); }
+function pick(sx, sy) {
+  // the click goes to the highlighted point; if its structure is not within 5 mm but the other point's is,
+  // it goes to the other point (cartilage near the trochlea -> TG, tibial bone -> TT)
+  const c = knee(), a0 = act(), k = S.slice[c], [mx, my] = toMri(sx, sy), st = $("state");
+  let a = a0, s = snap(mx, my, T[a].snap);
+  if (!s) { const o = a0 === "TG" ? "TT" : "TG", s2 = snap(mx, my, T[o].snap); if (s2) { a = o; s = s2; } }
+  if (!s) { st.className = ""; st.textContent = "No femoral cartilage or tibial bone within 5 mm of that click. Click on the cartilage surface (TG) or the tibial bone surface (TT)."; return; }
+  const moved = !!S.picks[c + a];
+  remember();
+  S.picks[c + a] = { x: +s[0].toFixed(2), y: +s[1].toFixed(2), z: stackOf()[k].z, k, rx: +mx.toFixed(2), ry: +my.toFixed(2) };
+  const v = viewOf(); cut = { X: -v.R * mx, Y: -v.A * my };
+  if (a === "TG" && a0 === "TG" && !S.picks[c + "TT"]) S.act[c] = "TT";
+  save(); renderPanel(); draw();
+  if (moved) { st.className = ""; st.textContent = a + " moved to slice " + (k + 1) + "."; }
+}
+
+// ---------- input
+let down = null, wheelAcc = 0;
+cv.addEventListener("pointerdown", e => { down = { x: e.clientX, y: e.clientY, p: pan.slice(), moved: false }; cv.setPointerCapture(e.pointerId); });
+cv.addEventListener("pointermove", e => {
+  if (!down) { if (e.pointerType === "mouse" && D && fit) { const r = cv.getBoundingClientRect();
+      cut = { X: (e.clientX - r.left - view.cx) / view.scale, Y: (e.clientY - r.top - view.cy) / view.scale }; redraw(); } return; }
+  const dx = e.clientX - down.x, dy = e.clientY - down.y;
+  if (Math.abs(dx) + Math.abs(dy) > 5) down.moved = true;
+  if (down.moved && zoomK > 1) { pan = [down.p[0] + dx, down.p[1] + dy]; layout(); draw(); } });
+function homeCut() { if (!D || !fit) return; const p = S.picks[knee() + act()], v = viewOf();
+  cut = p ? { X: -v.R * shown(p)[0], Y: -v.A * shown(p)[1] } : { X: (fit.x0 + fit.x1) / 2, Y: (fit.y0 + fit.y1) / 2 }; redraw(); }
+cv.addEventListener("pointerleave", () => { if (!down) homeCut(); });
+cv.addEventListener("pointerup", e => { if (down && !down.moved) { const r = cv.getBoundingClientRect(); pick(e.clientX - r.left, e.clientY - r.top); } down = null; });
+function wheel(dy) { wheelAcc += dy;
+  while (Math.abs(wheelAcc) >= 40) { const d = Math.sign(wheelAcc); wheelAcc -= 40 * d; setSlice((S.slice[knee()] ?? 0) + d); } }
+cv.addEventListener("wheel", e => { e.preventDefault(); wheel(e.deltaY); }, { passive: false });
+$("sl").addEventListener("input", e => setSlice(+e.target.value - 1));
+document.addEventListener("keydown", e => {
+  if (!D || $("start").classList.contains("show") || $("done").classList.contains("show") || e.target.tagName === "INPUT" && e.target.type === "text") return;
+  if (e.key === "ArrowDown" || e.key === "PageDown") { e.preventDefault(); setSlice((S.slice[knee()] ?? 0) + 1); }
+  if (e.key === "ArrowUp" || e.key === "PageUp") { e.preventDefault(); setSlice((S.slice[knee()] ?? 0) - 1); }
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); undo(); return; }
+  if (e.key === "+" || e.key === "=") zoom(1.4); if (e.key === "-") zoom(1 / 1.4);
+});
+function zoom(f) { zoomK = Math.max(1, Math.min(6, zoomK * f)); if (zoomK === 1) pan = [0, 0]; else pan = [pan[0] * f, pan[1] * f]; layout(); draw(); }
+$("zi").addEventListener("click", () => zoom(1.4)); $("zo").addEventListener("click", () => zoom(1 / 1.4)); $("zf").addEventListener("click", () => { zoomK = 1; pan = [0, 0]; layout(); draw(); });
+$("steps").addEventListener("click", e => {
+  const x = e.target.closest("button.x"); if (x) { clearPt(x.dataset.x); return; }
+  const b = e.target.closest("button.sel"); if (!b) return; S.act[knee()] = b.dataset.l; save();
+  const p = S.picks[knee() + b.dataset.l]; if (p) { S.slice[knee()] = p.k; const v = viewOf(); cut = { X: -v.R * shown(p)[0], Y: -v.A * shown(p)[1] }; } renderPanel(); draw(); });
+
+$("prev").addEventListener("click", () => go(S.i - 1));
+$("next").addEventListener("click", () => S.i === codes.length - 1 ? showDone() : go(S.i + 1));
+$("prog").addEventListener("click", e => { const b = e.target.closest("button"); if (b) go(+b.dataset.i); });
+$("res").addEventListener("click", showDone);
+$("back").addEventListener("click", () => $("done").classList.remove("show"));
+
+// ---------- results
+function resultsText() {
+  const now = new Date(), pad = n => String(n).padStart(2, "0");
+  const stamp = now.getFullYear() + "-" + pad(now.getMonth() + 1) + "-" + pad(now.getDate()) + " " + pad(now.getHours()) + ":" + pad(now.getMinutes());
+  const lines = ["Knee landmark picking (" + VERSION + ")", "Rater: " + S.rater, "Date: " + stamp,
+    "knee,landmark,x_mm,y_mm,z_mm,slice,click_x_mm,click_y_mm"];
+  for (const c of codes) for (const t of ["TG", "TT"]) { const p = S.picks[c + t]; lines.push(p ? [c, t, p.x, p.y, p.z, p.k + 1, p.rx, p.ry].join(",") : [c, t, "", "", "", "", "", ""].join(",")); }
+  return lines.join("\n");
+}
+function showDone() {
+  const n = codes.flatMap(c => ["TG", "TT"].filter(t => S.picks[c + t])).length, txt = resultsText();
+  $("dmsg").textContent = n === 2 * codes.length ? "All 16 points are placed. Thank you." : n + " of 16 points are placed so far. You can go back and finish, or send what you have.";
+  $("out").value = txt; $("cmsg").textContent = "";
+  $("toaddr").textContent = RECIPIENT; $("toaddr").hidden = !RECIPIENT; $("sendto").textContent = RECIPIENT ? "Please copy the text below and email it to:" : "Please copy the text below and send it by email.";
+  $("mail").href = "mailto:" + RECIPIENT + "?subject=" + encodeURIComponent("Knee landmark picking: " + S.rater) + "&body=" + encodeURIComponent(txt);
+  $("done").classList.add("show");
+}
+$("copy").addEventListener("click", async () => {
+  const t = $("out");
+  try { await navigator.clipboard.writeText(t.value); $("cmsg").textContent = "Copied. Paste it into an email."; }
+  catch (e) { t.focus(); t.select(); $("cmsg").textContent = "Copying was blocked here. The text is selected: press Ctrl+C (or ⌘C) to copy it."; }
+});
+
+// ---------- theme / resize
+const ro = new ResizeObserver(() => { layout(); draw(); }); ro.observe($("stage"));
+const mo = new MutationObserver(draw); mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+
+load().catch(e => { $("load").textContent = "The models could not be loaded. Please reload the page."; });
+}
+</script>
+</body>
+</html>
